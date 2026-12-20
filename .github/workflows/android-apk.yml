@@ -1,0 +1,73 @@
+name: Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip'i bul ve ac
+        run: |
+          ls -la
+          ZIP=$(find . -iname "*.zip" | head -n 1)
+          echo "Bulunan zip: $ZIP"
+          mkdir -p /tmp/proje
+          unzip -q "$ZIP" -d /tmp/proje
+          PKG=$(find /tmp/proje -name package.json -path "*/frontend/package.json" -not -path "*/node_modules/*" | head -n 1)
+          echo "ROOT=$(dirname "$(dirname "$PKG")")" >> $GITHUB_ENV
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Bagimliliklari kur
+        run: |
+          cd "$ROOT/frontend"
+          npm install --no-audit --no-fund
+
+      - name: Web arayuzunu derle
+        run: |
+          cd "$ROOT/frontend"
+          npm run build:android
+
+      - name: Android projesini olustur
+        run: |
+          cd "$ROOT/frontend"
+          npx cap add android
+          pip install pillow
+          bash ../android-patch/apply.sh
+          npx cap sync android
+
+      - name: APK derle
+        run: |
+          cd "$ROOT/frontend/android"
+          ./gradlew assembleDebug --no-daemon
+
+      - name: APK'yi hazirla
+        run: cp "$ROOT/frontend/android/app/build/outputs/apk/debug/app-debug.apk" "$GITHUB_WORKSPACE/Jarvis.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-APK
+          path: Jarvis.apk
+
+      - name: Release olustur
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest Jarvis.apk --title "Jarvis APK" --notes "Jarvis.apk indir ve kur"

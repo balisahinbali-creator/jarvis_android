@@ -1,8 +1,10 @@
 name: Android APK
 
 on:
-  push:
   workflow_dispatch:
+  push:
+    paths-ignore:
+      - 'apk/**'
 
 permissions:
   contents: write
@@ -15,8 +17,7 @@ jobs:
 
       - name: Zip'i bul ve ac
         run: |
-          ls -la
-          ZIP=$(find . -iname "*.zip" | head -n 1)
+          ZIP=$(find . -iname "*.zip" -not -path "./.git/*" | head -n 1)
           echo "Bulunan zip: $ZIP"
           mkdir -p /tmp/proje
           unzip -q "$ZIP" -d /tmp/proje
@@ -35,23 +36,16 @@ jobs:
       - name: npm guncelle ve surum sartini kaldir
         run: |
           npm install -g npm@11
-          npm -v
           cd "$ROOT/frontend"
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));delete p.engines;delete p.packageManager;fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
 
       - name: Android lisanslarini kabul et
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Bagimliliklari kur
+      - name: Bagimliliklari kur ve web arayuzunu derle
         run: |
           cd "$ROOT/frontend"
           npm install --no-audit --no-fund
-
-      - name: Web arayuzunu derle
-        run: |
-          cd "$ROOT/frontend"
           npm run build:android
 
       - name: Android projesini olustur
@@ -67,5 +61,15 @@ jobs:
           cd "$ROOT/frontend/android"
           ./gradlew assembleDebug --no-daemon
 
-      - name: APK'yi hazirla
-        run: cp "$ROOT/frontend/android/app/build/outputs/apk/debug/app-debug.apk" "$GITHUB_WORKSPACE/Jarvis.apk"
+      - name: APK'yi depoya yukle
+        run: |
+          APK="$ROOT/frontend/android/app/build/outputs/apk/debug/app-debug.apk"
+          ls -la "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk/Jarvis.apk"
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add apk/Jarvis.apk
+          git commit -m "Jarvis.apk guncellendi"
+          git push
